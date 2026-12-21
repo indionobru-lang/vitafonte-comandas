@@ -171,36 +171,80 @@ if(l.length===1)end.cep=l[0].cep}
 }catch(err){}
 return end}
 
-/* acha cliente já cadastrado comparando nome + rua (o WhatsApp costuma ter "Júlio Rua Tomé" e o app só "Júlio") */
+/* Reconciliação determinística: telefone primeiro; depois nome + endereço.
+   Se houver conflito ou empate, não associa automaticamente. */
 function achaCliente(d){
-const tk=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w&&!['de','da','do','das','dos','e','rua','r','av','avenida','tv','travessa','al','alameda','estrada'].includes(w));
-const entrada=new Set([...tk(d.cliente),...tk(d.endereco),...tk(d.cadastro&&d.cadastro.rua)]);
-const tem=ts=>ts.length>0&&ts.every(w=>entrada.has(w));
-const pts=S.clientes.map(x=>{const nome=tk(x.nome),rua=tk(x.rua);
- if(!tem(nome))return{x,p:0};
- return{x,p:rua.length?(tem(rua)?3:1):2}}).filter(r=>r.p>0);
-const topo=Math.max(0,...pts.map(r=>r.p));S.parecidos=topo<2?pts.map(r=>r.x.nome+(r.x.rua?' ('+r.x.rua+')':'')):[];
-return topo>=2?pts.filter(r=>r.p===topo).map(r=>r.x):[]}
+ const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ const tk=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w&&!['de','da','do','das','dos','e','rua','r','av','avenida','tv','travessa','al','alameda','estrada'].includes(w));
+ const digits=s=>String(s||'').replace(/\D/g,'');
+ const cad=d.cadastro||{}, entrada=new Set([...tk(d.cliente),...tk(d.endereco),...tk(cad.rua),...tk(cad.bairro),...tk(cad.cidade)]);
+ const tel=digits(d.telefone);
+ const candidatos=S.clientes.map(x=>{
+   const xt=digits(x.telefone); if(tel.length>=8&&xt.length>=8&&tel!==xt)return {x,p:0};
+   if(tel.length>=8&&xt.length>=8&&tel===xt)return {x,p:100};
+   const nome=tk(x.nome),rua=tk(x.rua); if(!nome.length||!nome.every(w=>entrada.has(w)))return {x,p:0};
+   let p=50;
+   if(rua.length&&rua.every(w=>entrada.has(w)))p+=25;
+   const eq=(a,b)=>a&&b&&norm(a)===norm(b);
+   if(eq(x.numero,cad.numero))p+=8;
+   if(eq(x.bairro,cad.bairro))p+=7;
+   if(eq(x.cep,cad.cep))p+=12;
+   if(x.rua&&cad.rua&&!rua.every(w=>entrada.has(w)))return {x,p:0};
+   return {x,p};
+ }).filter(r=>r.p>0).sort((a,b)=>b.p-a.p);
+ const top=candidatos[0]?.p||0, vencedores=candidatos.filter(r=>r.p===top);
+ S.parecidos=candidatos.map(r=>r.x.nome+(r.x.rua?' ('+r.x.rua+(r.x.numero?', '+r.x.numero:'')+')':''));
+ return top>=50&&vencedores.length===1?vencedores.map(r=>r.x):[];
+}
+
+/* Lê a memória persistente de um cliente. */
+async function lerMemoriaCliente(id){
+ if(!id)return null;
+ const {data,error}=await sb.from('memoria_clientes').select('memoria,total_pedidos').eq('cliente_id',id).maybeSingle();
+ if(error){console.warn('Memória do cliente indisponível:',error.message);return null}
+ return data||null;
+}
+
+/* Registra somente pedidos novos que foram efetivamente salvos. */
+async function registrarMemoriaPedido(clienteId,itens,comandaId){
+ if(!clienteId||!itens?.length)return;
+ try{
+  const atual=await lerMemoriaCliente(clienteId),mem=atual?.memoria&&typeof atual.memoria==='object'?atual.memoria:{};
+  const produtos={...(mem.produtos||{})},agora=new Date().toISOString();
+  for(const i of itens){
+   const id=String(i.produto_id);if(!id)continue;
+   const anterior=produtos[id]||{nome:i.produto_nome,pedidos:0,quantidade_total:0};
+   produtos[id]={nome:i.produto_nome||anterior.nome,pedidos:(+anterior.pedidos||0)+1,quantidade_total:(+anterior.quantidade_total||0)+(+i.quantidade||0),ultima_quantidade:+i.quantidade||0,ultima_data:agora};
+  }
+  const memoria={...mem,versao:1,produtos,ultimo_pedido:itens.map(i=>({produto_id:String(i.produto_id),nome:i.produto_nome,quantidade:+i.quantidade||0})),ultima_comanda_id:comandaId,atualizado_em:agora};
+  const {error}=await sb.from('memoria_clientes').upsert({cliente_id:clienteId,memoria,total_pedidos:(+atual?.total_pedidos||0)+1,atualizado_em:agora},{onConflict:'cliente_id'});
+  if(error)console.warn('Não foi possível atualizar a memória:',error.message);
+ }catch(e){console.warn('Falha ao atualizar memória do cliente:',e)}
+}
 
 /* aprendizado: quando o pedido vem vago ("me vê 2 galão"), usa o histórico DESTE cliente */
 async function aplicaHabitos(f,d,duv){
-const gen=(d.genericos||[]).filter(Boolean);if(!gen.length)return;
-const id=f.cliente&&f.cliente.id;
-if(!id){duv.push('Pedido sem produto específico ("'+gen.map(g=>g.termo||'?').join('", "')+'") e cliente sem histórico: escolha os produtos');return}
-const r=await sb.from('comandas').select('criado_em,comanda_itens(produto_id,produto_nome,quantidade)').eq('cliente_id',id).order('criado_em',{ascending:false}).limit(30);
-const hist=r.data||[],cat=new Map(S.produtos.map(p=>[String(p.id),p])),conta={};
-hist.forEach(o=>(o.comanda_itens||[]).forEach(i=>{if(cat.has(String(i.produto_id)))conta[i.produto_id]=(conta[i.produto_id]||0)+1}));
-for(const g of gen){
- const t=String(g.termo||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
- if(/sempre|mesmo|costume|habitual/.test(t)){const u=hist.find(o=>(o.comanda_itens||[]).some(i=>cat.has(String(i.produto_id))));
-  if(!u){duv.push('Cliente sem histórico: não sei qual é "o de sempre"');continue}
-  u.comanda_itens.forEach(i=>{const it=f.itens.find(y=>String(y.produto_id)===String(i.produto_id));if(it)it.qtd+=parseInt(g.quantidade)||i.quantidade});
-  duv.push('Copiei o último pedido dele');continue}
- const cands=Object.entries(conta).filter(([pid])=>!/galao|agua/.test(t)||cat.get(String(pid)).categoria==='Galão').sort((a,b)=>b[1]-a[1]);
- if(!cands.length){duv.push('Sem histórico para saber qual "'+g.termo+'" ele quer');continue}
- const [pid,n]=cands[0],it=f.itens.find(y=>String(y.produto_id)===String(pid)),out=cands[1];
- it.qtd+=Math.max(1,parseInt(g.quantidade)||1);
- duv.push('Pelo histórico, "'+g.termo+'" = '+it.nome+' ('+n+' de '+hist.length+' pedidos)'+(out&&out[1]>=n*0.6?'. Ele também pede '+cat.get(String(out[0])).nome+': confira':''))}}
+ const gen=(d.genericos||[]).filter(Boolean);if(!gen.length)return;
+ const id=f.cliente&&f.cliente.id;
+ if(!id){duv.push('Pedido sem produto específico e cliente sem histórico: escolha os produtos');return}
+ const registro=await lerMemoriaCliente(id),mem=registro?.memoria||{},prod=mem.produtos||{},lista=Object.entries(prod).map(([pid,v])=>({pid,v,cat:S.produtos.find(p=>String(p.id)===String(pid))})).filter(x=>x.cat);
+ for(const g of gen){
+  const t=String(g.termo||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  if(/sempre|mesmo|costume|habitual/.test(t)){
+   const ultimo=Array.isArray(mem.ultimo_pedido)?mem.ultimo_pedido:[];
+   if(!ultimo.length){duv.push('Ainda não há memória de pedidos desse cliente para identificar "o de sempre"');continue}
+   ultimo.forEach(u=>{const it=f.itens.find(y=>String(y.produto_id)===String(u.produto_id));if(it)it.qtd+=Math.max(1,parseInt(g.quantidade)||+u.quantidade||1)});
+   duv.push('Usei o último pedido registrado na memória desse cliente. Confira os itens.');continue;
+  }
+  const candidatos=lista.filter(x=>!/galao|agua/.test(t)||x.cat.categoria==='Galão').sort((a,b)=>(+b.v.pedidos||0)-(+a.v.pedidos||0));
+  if(!candidatos.length||(+candidatos[0].v.pedidos||0)<2){duv.push('Ainda não há repetição suficiente na memória para identificar "'+(g.termo||'pedido')+'". Escolha o produto manualmente.');continue}
+  const primeiro=candidatos[0],segundo=candidatos[1];
+  if(segundo&&(+segundo.v.pedidos||0)===(+primeiro.v.pedidos||0)){duv.push('A memória tem dois produtos igualmente frequentes para "'+g.termo+'". Escolha manualmente.');continue}
+  const it=f.itens.find(y=>String(y.produto_id)===String(primeiro.pid));if(!it)continue;
+  it.qtd+=Math.max(1,parseInt(g.quantidade)||1);
+  duv.push('Pela memória: "'+g.termo+'" = '+it.nome+' ('+primeiro.v.pedidos+' pedidos registrados). Confira antes de salvar.');
+ }
+}
 
 async function montaComanda(d){const f=freshF(),duv=[...(d.duvidas||[])];
 (d.itens||[]).forEach(x=>{const i=f.itens.find(y=>String(y.produto_id)===String(x.produto_id));if(i)i.qtd+=Math.max(0,parseInt(x.quantidade)||0);else duv.push('Produto não encontrado no catálogo')});
@@ -311,6 +355,7 @@ else{row.prazo_em=new Date(Date.now()+$('#fp').value*60000).toISOString();const 
 if(e)return alert('Erro: '+e.message);
 const {error:e2}=await sb.from('comanda_itens').insert(its.map(i=>({comanda_id:id,produto_id:i.produto_id,produto_nome:i.nome,quantidade:i.qtd,preco_unitario:i.preco})));
 if(e2)return alert('Erro: '+e2.message);
+if(!f.id&&cli.id)await registrarMemoriaPedido(cli.id,its.map(i=>({produto_id:i.produto_id,produto_nome:i.nome,quantidade:i.qtd})),id);
 if(!f.id){localStorage.removeItem('draft_cform_novo');S.f=null}
 await load();go('detail',id)}
 async function salvar(){if(S.salvando)return;S.salvando=true;const b=$('#btnSalvar');if(b){b.disabled=true;b.textContent='Salvando…'}
