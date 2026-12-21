@@ -166,15 +166,26 @@ if(l.length===1)end.cep=l[0].cep}
 }catch(err){}
 return end}
 
+/* acha cliente já cadastrado comparando nome + rua (o WhatsApp costuma ter "Júlio Rua Tomé" e o app só "Júlio") */
+function achaCliente(d){
+const tk=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w&&!['de','da','do','das','dos','e','rua','r','av','avenida','tv','travessa','al','alameda','estrada'].includes(w));
+const entrada=new Set([...tk(d.cliente),...tk(d.endereco),...tk(d.cadastro&&d.cadastro.rua)]);
+const tem=ts=>ts.length>0&&ts.every(w=>entrada.has(w));
+const pts=S.clientes.map(x=>{const nome=tk(x.nome),rua=tk(x.rua);
+ if(!tem(nome))return{x,p:0};
+ return{x,p:rua.length?(tem(rua)?3:1):2}}).filter(r=>r.p>0);
+const topo=Math.max(0,...pts.map(r=>r.p));S.parecidos=topo<2?pts.map(r=>r.x.nome+(r.x.rua?' ('+r.x.rua+')':'')):[];
+return topo>=2?pts.filter(r=>r.p===topo).map(r=>r.x):[]}
+
 async function montaComanda(d){const f=freshF(),duv=[...(d.duvidas||[])];
 (d.itens||[]).forEach(x=>{const i=f.itens.find(y=>String(y.produto_id)===String(x.produto_id));if(i)i.qtd+=Math.max(0,parseInt(x.quantidade)||0);else duv.push('Produto não encontrado no catálogo')});
 const num=s=>String(s||'').replace(/\D/g,'').slice(-8),norm=s=>String(s||'').trim().toLowerCase();
 let c=num(d.telefone).length===8?S.clientes.filter(x=>num(x.telefone)===num(d.telefone)):[];
-if(!c.length&&d.cliente)c=S.clientes.filter(x=>norm(x.nome)===norm(d.cliente));
+if(!c.length&&d.cliente)c=achaCliente(d);
 if(c.length===1){const x=c[0];f.cliente={id:x.id,nome:x.nome,telefone:x.telefone||'',endereco:addr(x),observacao_cliente:x.observacao||null,lat:x.lat??null,lng:x.lng??null};if(d.endereco)duv.push('Endereço citado na conversa: '+d.endereco+' (confira com o cadastro)')}
 else if(d.cliente){let novo=null;
 const end=!c.length?await completaEndereco(d.cadastro||{}):{};
-if(!c.length&&confirm('Cliente não cadastrado. Cadastrar?\n\n'+d.cliente+'\n'+(d.telefone||'sem telefone')+'\n'+(addr(end)||d.endereco||'sem endereço')+(end.numero?'':'\n⚠️ Falta o número')+(end.cep?'':'\n⚠️ CEP não encontrado')+(end.lat?'':'\n⚠️ Não localizado no mapa'))){
+if(!c.length&&confirm('Cliente não cadastrado. Cadastrar?\n\n'+d.cliente+'\n'+(d.telefone||'sem telefone')+'\n'+(addr(end)||d.endereco||'sem endereço')+(end.numero?'':'\n⚠️ Falta o número')+(end.cep?'':'\n⚠️ CEP não encontrado')+(end.lat?'':'\n⚠️ Não localizado no mapa')+(S.parecidos&&S.parecidos.length?'\n\n⚠️ Já existe com nome parecido: '+S.parecidos.join(', ')+'. Se for a mesma pessoa, toque em Cancelar e escolha o cliente em Trocar.':''))){
 const row={nome:d.cliente,telefone:d.telefone||null};['rua','numero','bairro','cidade','cep','predio','bloco','apartamento','complemento','referencia'].forEach(k=>row[k]=end[k]||null);if(end.lat){row.lat=end.lat;row.lng=end.lng}
 const r=await sb.from('clientes').insert(row).select('*').single();
 if(r.error)duv.push('Não consegui cadastrar o cliente: '+r.error.message);else{novo=r.data;S.clientes.push(novo)}}
