@@ -116,30 +116,28 @@ function salvarCodigoNtfy(){
   alert('Código do ntfy salvo ✅');
   render();
 }
+async function enviarNtfy(mensagem,titulo='VitaFonte'){
+  const topic=codigoNtfy();
+  const {data,error}=await sb.functions.invoke('ntfy-notify',{body:{topic,message:mensagem,title:titulo}});
+  if(error)throw new Error(error.message||'Falha ao chamar serviço de notificações');
+  if(data?.error)throw new Error(data.error);
+  return data;
+}
 async function testarAviso(){
   const b=$('#btnTestarNtfy'),msg=$('#ntfyStatus');
   const topic=(($('#ntfyCodigo')?.value||'').trim()||codigoNtfy());
-  if(!topic){if(msg)msg.textContent='Salve o código primeiro.';return}
+  if(!topic){if(msg)msg.textContent='Informe o tópico primeiro.';return}
   if(!/^[A-Za-z0-9_-]{1,128}$/.test(topic)){if(msg)msg.textContent='Código inválido. Confira o tópico.';return}
+  localStorage.setItem('ntfy_topic',topic);
   if(b){b.disabled=true;b.textContent='Enviando…'}
-  if(msg)msg.textContent='Tentando enviar para o ntfy…';
+  if(msg)msg.textContent='Enviando teste pelo servidor…';
   try{
-    const r=await fetch('https://ntfy.sh/'+encodeURIComponent(topic),{
-      method:'POST',
-      headers:{'Content-Type':'text/plain; charset=utf-8'},
-      body:'Aviso funcionando ✅'
-    });
-    if(!r.ok){
-      let detalhe='';
-      try{detalhe=await r.text()}catch(e){}
-      throw new Error('ntfy respondeu HTTP '+r.status+(detalhe?': '+detalhe.slice(0,180):''));
-    }
-    if(msg)msg.textContent='Enviado! Confira o aplicativo ntfy no tópico '+topic+'.';
-  }catch(e){
-    if(msg)msg.textContent='Não consegui enviar: '+(e.message||'falha de conexão')+'. Confira a internet e o nome do tópico.';
-  }finally{
-    if(b){b.disabled=false;b.textContent='🔔 Testar aviso'}
-  }
+    const {data,error}=await sb.functions.invoke('ntfy-notify',{body:{topic,message:'Aviso funcionando ✅',title:'Teste VitaFonte'}});
+    if(error)throw new Error(error.message||'Falha ao chamar função');
+    if(data?.error)throw new Error(data.error);
+    if(msg)msg.textContent='Solicitação enviada! Confira o aplicativo ntfy no tópico '+topic+'.';
+  }catch(e){if(msg)msg.textContent='Falha no teste: '+(e.message||'erro desconhecido')+'. A função do Supabase precisa estar publicada.'}
+  finally{if(b){b.disabled=false;b.textContent='🔔 Testar aviso'}}
 }
 
 function freshF(){return {cliente:null,frete:freteBase(),metodo:'Dinheiro',itens:S.produtos.map(itemOf)}}
@@ -347,7 +345,12 @@ else{row.prazo_em=new Date(Date.now()+$('#fp').value*60000).toISOString();const 
 if(e)return alert('Erro: '+e.message);
 const {error:e2}=await sb.from('comanda_itens').insert(its.map(i=>({comanda_id:id,produto_id:i.produto_id,produto_nome:i.nome,quantidade:i.qtd,preco_unitario:i.preco})));
 if(e2)return alert('Erro: '+e2.message);
-if(!f.id){localStorage.removeItem('draft_cform_novo');S.f=null}
+if(!f.id){
+  const resumo=its.map(i=>`${i.qtd}x ${i.nome}`).join(', ');
+  const texto=`Novo pedido #${id.slice(0,8)}\nCliente: ${cli.nome}\nItens: ${resumo}\nTotal: ${money(total)}`;
+  enviarNtfy(texto,'📦 Novo pedido - VitaFonte').catch(err=>console.warn('NTFY:',err));
+  localStorage.removeItem('draft_cform_novo');S.f=null
+}
 await load();go('detail',id)}
 async function salvar(){if(S.salvando)return;S.salvando=true;const b=$('#btnSalvar');if(b){b.disabled=true;b.textContent='Salvando…'}
 try{await salvarCore()}finally{S.salvando=false;const b2=$('#btnSalvar');if(b2){b2.disabled=false;b2.textContent='Salvar comanda'}}}
