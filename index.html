@@ -116,6 +116,16 @@ function start(){
   sb.channel('rt').on('postgres_changes',{event:'*',schema:'public'},()=>{clearTimeout(S.t);S.t=setTimeout(load,400)}).subscribe();
   setInterval(tick,30000);
 }
+/* aviso para a equipe fora do app: notificação no celular via ntfy.sh */
+const avisoTopic=()=>{const r=S.produtos.find(p=>p.categoria==='Aviso');return r?r.nome:(localStorage.getItem('aviso_topic')||'')};
+async function manda(title,message){const t=avisoTopic();if(!t)return false;try{const r=await fetch('https://ntfy.sh/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic:t,title,message,priority:4,tags:['bell']})});return r.ok}catch(e){return false}}
+function avisaNova(id,its,m){const c=S.comandas.find(x=>x.id===id);manda('🔔 Nova comanda'+(c&&c.numero?' #'+c.numero:''),its.map(i=>i.qtd+'× '+i.nome).join(', ')+(m==='Já pago'?' · ✅ JÁ PAGO':''))}
+async function testaAviso(){if(!avisoTopic())return alert('Salve o código primeiro.');alert(await manda('Teste','Aviso funcionando ✅')?'Enviado! Veja no celular.':'Não consegui enviar.')}
+async function salvaAviso(){const v=($('#av2').value||'').trim().replace(/[^A-Za-z0-9_-]/g,''),r=S.produtos.find(p=>p.categoria==='Aviso');
+if(v.length<12)return alert('Use um código com 12 letras/números ou mais, para ninguém adivinhar.');
+const {error}=r?await sb.from('produtos').update({nome:v}).eq('id',r.id):await sb.from('produtos').insert({nome:v,categoria:'Aviso',preco:0});
+if(error){localStorage.setItem('aviso_topic',v);alert('O banco não aceitou. Salvei só neste aparelho. ('+error.message+')')}else localStorage.removeItem('aviso_topic');
+await load();render()}
 const freteBase=()=>{const r=S.produtos.find(p=>p.categoria==='Frete');return r?+r.preco:(parseFloat(localStorage.getItem('frete_base'))||0)};
 async function salvaFreteBase(){const v=parseFloat(String($('#fb2').value).replace(',','.'))||0,r=S.produtos.find(p=>p.categoria==='Frete');
 const {error}=r?await sb.from('produtos').update({preco:v}).eq('id',r.id):await sb.from('produtos').insert({nome:'Frete por galão',categoria:'Frete',preco:v});
@@ -158,7 +168,7 @@ const prompt=`Você monta comandas de uma distribuidora de água a partir de uma
 Responda em JSON: {"cliente":"","telefone":"","endereco":"","itens":[{"produto_id":"","quantidade":1}],"genericos":[{"termo":"","quantidade":1}],"pagamento":"Dinheiro|Pix|Débito|Crédito|Já pago ou vazio. Use \"Já pago\" só se a conversa mostrar que o cliente JÁ pagou","valor_recebido":null,"prazo_minutos":null,"observacao":"","duvidas":[],"cadastro":{"rua":"","numero":"","bairro":"","cidade":"","cep":"","predio":"","bloco":"","apartamento":"","complemento":"","referencia":""}}
 "cadastro" é o endereço do cliente separado em partes.
 "valor_recebido" é a nota com que o cliente vai pagar (troco para quanto).
-CATÁLOGO: ${JSON.stringify(S.produtos.filter(p=>p.categoria!=='Frete').map(p=>({produto_id:p.id,nome:p.nome,categoria:p.categoria})))}
+CATÁLOGO: ${JSON.stringify(S.produtos.filter(p=>!['Frete','Aviso'].includes(p.categoria)).map(p=>({produto_id:p.id,nome:p.nome,categoria:p.categoria})))}
 CONVERSA:
 ${txt}`;
 try{const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+MODELO+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':k},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json'}})});
@@ -328,7 +338,7 @@ if(e)return alert('Erro: '+e.message);
 const {error:e2}=await sb.from('comanda_itens').insert(its.map(i=>({comanda_id:id,produto_id:i.produto_id,produto_nome:i.nome,quantidade:i.qtd,preco_unitario:i.preco})));
 if(e2)return alert('Erro: '+e2.message);
 if(!f.id){localStorage.removeItem('draft_cform_novo');S.f=null}
-await load();go('detail',id)}
+await load();if(!f.id)avisaNova(id,its,m);go('detail',id)}
 async function salvar(){if(S.salvando)return;S.salvando=true;const b=$('#btnSalvar');if(b){b.disabled=true;b.textContent='Salvando…'}
 try{await salvarCore()}finally{S.salvando=false;const b2=$('#btnSalvar');if(b2){b2.disabled=false;b2.textContent='Salvar comanda'}}}
 
@@ -435,7 +445,7 @@ catch(err){$('#bl').innerHTML='<p class=mut>Sem conexão para buscar o endereço
 
 /* ---------- CATÁLOGO: só nome, categoria e preço ---------- */
 function produtos(){const bloco=(cat,titulo)=>{const l=S.produtos.filter(p=>(p.categoria||'Outros')===cat);return l.length?`<div class=cab2>${titulo}</div>`+l.map(p=>`<div class=card onclick="go('prodform','${p.id}')"><div class=row><b>${esc(p.nome)}</b><span>${money(p.preco)}</span></div></div>`).join(''):''};
-app.innerHTML=`<div class=w><div class=top><button class=ib onclick="go('home')">←</button><h1>Catálogo</h1><span></span></div><div class=card><b>🚚 Frete padrão por galão</b><div class=mut>Entra sozinho nas comandas novas. Na comanda você ainda pode alterar ou remover.</div><input id=fb2 type=number step=0.01 inputmode=decimal value="${freteBase()||''}" placeholder="Ex.: 2,00"><button class="btn s" onclick="salvaFreteBase()">Salvar frete padrão</button></div><button class=btn onclick="go('prodform')">+ Novo produto</button>${bloco('Galão','Galões')}${bloco('Outros','Outros')}${S.produtos.length?'':'<p class=mut>Nenhum produto cadastrado ainda.</p>'}</div>`}
+app.innerHTML=`<div class=w><div class=top><button class=ib onclick="go('home')">←</button><h1>Catálogo</h1><span></span></div><div class=card><b>🚚 Frete padrão por galão</b><div class=mut>Entra sozinho nas comandas novas. Na comanda você ainda pode alterar ou remover.</div><input id=fb2 type=number step=0.01 inputmode=decimal value="${freteBase()||''}" placeholder="Ex.: 2,00"><button class="btn s" onclick="salvaFreteBase()">Salvar frete padrão</button></div><div class=card><b>🔔 Aviso de nova comanda</b><div class=mut>Cada comanda nova manda uma notificação com som para a equipe. Instale o app grátis <b>ntfy</b> (Play Store ou App Store), toque em <b>+</b> e digite o código abaixo. Não vai nome nem endereço do cliente.</div><input id=av2 value="${avisoTopic()||'vitafonte-'+Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,6)}"><div class=row><button class="btn s" onclick="testaAviso()">Testar aviso</button><button class=btn onclick="salvaAviso()">Salvar código</button></div></div><button class=btn onclick="go('prodform')">+ Novo produto</button>${bloco('Galão','Galões')}${bloco('Outros','Outros')}${S.produtos.length?'':'<p class=mut>Nenhum produto cadastrado ainda.</p>'}</div>`}
 function prodform(){const p=S.produtos.find(x=>x.id===S.id)||{categoria:''};const cat=p.categoria||'';
 app.innerHTML=`<div class=w><div class=top><button class=ib onclick="go('produtos')">←</button><h1>${S.id?'Editar':'Novo'} produto</h1><span></span></div>
 <label>Categoria</label><select id=p_c><option value="" ${cat?'':'selected'} disabled>— escolha —</option><option value="Galão" ${cat==='Galão'?'selected':''}>Galão</option><option value="Outros" ${cat==='Outros'?'selected':''}>Outros</option></select>
