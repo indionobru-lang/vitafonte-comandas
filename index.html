@@ -49,14 +49,18 @@ hr{border:0;border-top:1px solid var(--bd);margin:10px 0}
 .jpt{animation:jpo .6s cubic-bezier(.2,1.6,.4,1) both}@keyframes jpo{0%{transform:scale(.3);opacity:0}100%{transform:scale(1);opacity:1}}
 @media(prefers-reduced-motion:reduce){.jp i,.jpk circle,.jpk path,.jpt{animation:none;stroke-dashoffset:0}}
 .hc{display:flex;align-items:center;gap:12px}.hl{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;align-items:flex-start}.hl b{font-size:1.08em}.hr{flex:none;display:flex;align-items:center;justify-content:center;min-width:84px}
-.clk{--c:#1a9d5c;position:relative;width:72px;height:72px;cursor:pointer;animation:cb 2.6s ease-in-out infinite}.clk.y{--c:#f5b301}.clk.r{--c:#e5383b;animation-duration:1s}
-.clk svg{width:100%;height:100%;display:block}.clk .bg{fill:none;stroke:rgba(128,150,170,.28);stroke-width:5}.clk .fg{fill:none;stroke:var(--c);stroke-width:5;stroke-linecap:round}
-.ct{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:900;font-size:22px;line-height:1;color:var(--c)}.ct small{font-size:10px;font-weight:700;opacity:.85;margin-top:2px;letter-spacing:.5px}
-@keyframes cb{0%,100%{transform:scale(1);filter:drop-shadow(0 0 0 transparent)}50%{transform:scale(1.06);filter:drop-shadow(0 0 6px var(--c))}}
+.clk{--c:#1a9d5c;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer}.clk.cy{--c:#f5b301}.clk.cr{--c:#e5383b}
+.cf{width:58px;height:58px;display:block;animation:cb 2.4s ease-in-out infinite}.clk.cr .cf{animation-duration:.9s}
+.cf .face{fill:var(--card);stroke:var(--mut);stroke-width:3}.cf .tk{stroke:var(--mut);stroke-width:2.5;stroke-linecap:round}
+.cf .hand{stroke:var(--tx);stroke-width:3;stroke-linecap:round;transform-origin:30px 30px;animation:sp 9s linear infinite}
+.cf .dot{fill:var(--c);transform-origin:30px 30px;animation:dp 1.6s ease-in-out infinite}.clk.cr .cf .dot{animation-duration:.7s}
+.ctx{font-weight:900;font-size:17px;line-height:1;color:var(--c);white-space:nowrap}
+@keyframes sp{to{transform:rotate(360deg)}}@keyframes dp{0%,100%{transform:scale(1)}50%{transform:scale(1.55)}}
+@keyframes cb{0%,100%{transform:scale(1);filter:drop-shadow(0 0 0 transparent)}50%{transform:scale(1.07);filter:drop-shadow(0 0 7px var(--c))}}
 .late{background:#e5383b;color:#fff;border-radius:14px;padding:8px 12px;text-align:center;font-weight:900;letter-spacing:1px;font-size:14px;line-height:1.2;animation:lt 1.1s ease-in-out infinite}.late b{display:block;font-size:20px;letter-spacing:0}
 @keyframes lt{0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(229,56,59,.65)}50%{transform:scale(1.05);box-shadow:0 0 0 9px rgba(229,56,59,0)}}
 .cdone{text-align:center;color:var(--ok);line-height:1.1}.cdone span{display:block;font-size:34px;font-weight:900}.cdone small{display:block;font-size:11px;color:var(--mut);max-width:90px}
-@media(prefers-reduced-motion:reduce){.clk,.late{animation:none}}
+@media(prefers-reduced-motion:reduce){.cf,.cf .hand,.cf .dot,.late{animation:none}}
 .obs{background:#fff4cc;border-color:#e8b923;color:#3d2e00}
 [data-t=dark] .obs{background:#3a3110;border-color:#a8871c;color:#fbe9a6}
 .grade{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
@@ -93,9 +97,9 @@ if(c.status==='Entregue'||c.entregue_em)return `<div class=cdone><span>✓</span
 if(!c.prazo_em)return '';
 const now=Date.now(),end=new Date(c.prazo_em).getTime(),start=new Date(c.criado_em).getTime();
 if(end-now<=0){const late=Math.floor((now-end)/60000);return `<div class=late>ATRASADO<b>${late} min</b></div>`}
-const pct=Math.max(0,Math.min(1,(end-now)/Math.max(60000,end-start))),cls=pct>.4?'g':pct>.1?'y':'r',C=+(2*Math.PI*21).toFixed(1),alt=ALT.has(c.id);
-const hh=new Date(c.prazo_em).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
-return `<div class="clk ${cls}" onclick="event.stopPropagation();toggleAlt('${c.id}')"><svg viewBox="0 0 50 50"><circle class=bg cx=25 cy=25 r=21 /><circle class=fg cx=25 cy=25 r=21 stroke-dasharray="${C}" stroke-dashoffset="${(C*(1-pct)).toFixed(1)}" transform="rotate(-90 25 25)"/></svg><div class=ct${alt?' style="font-size:16px"':''}>${alt?hh:Math.ceil((end-now)/60000)}<small>${alt?'prazo':'min'}</small></div></div>`}
+const pct=Math.max(0,Math.min(1,(end-now)/Math.max(60000,end-start))),cls=pct>.4?'cg':pct>.1?'cy':'cr',alt=ALT.has(c.id);
+const hh=new Date(c.prazo_em).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),rest=Math.ceil((end-now)/60000);
+return `<div class="clk ${cls}" onclick="event.stopPropagation();toggleAlt('${c.id}')"><svg class=cf viewBox="0 0 60 60"><circle class=face cx=30 cy=30 r=26 /><path class=tk d="M30 8v5M52 30h-5M30 52v-5M8 30h5"/><line class=hand x1=30 y1=30 x2=30 y2=14 /><circle class=dot cx=30 cy=30 r=5 /></svg><div class=ctx>${alt?'até '+hh:rest+' min'}</div></div>`}
 function tick(){document.querySelectorAll('[data-clk]').forEach(e=>{const c=S.comandas.find(x=>x.id===e.dataset.clk);if(c)e.innerHTML=clk(c)})}
 function prazoTxt(){const v=parseInt($('#fp').value);$('#ptx').textContent=v>0?'Prazo: '+fmtMin(v):''}
 
