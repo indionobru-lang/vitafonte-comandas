@@ -118,7 +118,7 @@ function salvarCodigoNtfy(){
 }
 async function enviarNtfy(mensagem,titulo='VitaFonte'){
   const topic=codigoNtfy();
-  const {data,error}=await sb.functions.invoke('quick-handler',{body:{topic,message:mensagem,title:titulo}});
+  const {data,error}=await sb.functions.invoke('ntfy-notify',{body:{topic,message:mensagem,title:titulo}});
   if(error)throw new Error(error.message||'Falha ao chamar serviço de notificações');
   if(data?.error)throw new Error(data.error);
   return data;
@@ -132,7 +132,7 @@ async function testarAviso(){
   if(b){b.disabled=true;b.textContent='Enviando…'}
   if(msg)msg.textContent='Enviando teste pelo servidor…';
   try{
-    const {data,error}=await sb.functions.invoke('quick-handler',{body:{topic,message:'Aviso funcionando ✅',title:'Teste VitaFonte'}});
+    const {data,error}=await sb.functions.invoke('ntfy-notify',{body:{topic,message:'Aviso funcionando ✅',title:'Teste VitaFonte'}});
     if(error)throw new Error(error.message||'Falha ao chamar função');
     if(data?.error)throw new Error(data.error);
     if(msg)msg.textContent='Solicitação enviada! Confira o aplicativo ntfy no tópico '+topic+'.';
